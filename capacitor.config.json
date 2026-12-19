@@ -1,0 +1,8 @@
+{
+  "appId": "com.example.midnightnovel",
+  "appName": "Станция Полночь",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#05060f"
+  }
+}
