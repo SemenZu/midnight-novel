@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#05060f">
+<title>Станция «Полночь»</title>
+<style>
+:root{--ink:#0b0e2c;--amber:#f2b45a;--lav:#b9a4f0;--paper:#f3ecdc}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#05060f;overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+#app{position:relative;height:100vh;height:100dvh;max-width:520px;margin:0 auto;overflow:hidden;font-family:Georgia,'Times New Roman',serif;color:var(--paper);background:var(--ink)}
+button{font-family:inherit;color:inherit}
+
+#bg,#char{position:absolute;left:0;right:0}
+#bg{top:0;bottom:0}
+#bg svg{width:100%;height:100%;display:block;animation:fade .7s ease}
+#char{bottom:170px;height:56%;display:flex;justify-content:center;pointer-events:none}
+#char svg{height:100%;animation:fade .4s ease}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+
+#menuBtn{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;z-index:5;background:rgba(8,10,30,.7);border:1px solid rgba(242,180,90,.45);border-radius:6px;padding:7px 12px;font-size:14px}
+
+#box{position:absolute;left:0;right:0;bottom:0;min-height:170px;padding:16px 22px calc(22px + env(safe-area-inset-bottom));background:linear-gradient(to top,rgba(5,6,18,.96),rgba(8,10,30,.88));border-top:1px solid rgba(242,180,90,.4)}
+#who{min-height:20px;font-size:15px;font-weight:bold;color:var(--amber);letter-spacing:.02em;margin-bottom:6px}
+#text{font-size:18px;line-height:1.55;min-height:84px}
+#hint{position:absolute;right:20px;bottom:calc(14px + env(safe-area-inset-bottom));color:var(--amber);font-size:16px;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.2}}
+
+#choices{position:absolute;left:16px;right:16px;bottom:200px;display:flex;flex-direction:column;gap:10px;z-index:4}
+#choices button{background:rgba(12,14,42,.94);border:1px solid var(--amber);border-radius:6px;padding:14px 16px;font-size:17px;text-align:left;line-height:1.35}
+#choices button:active{background:var(--amber);color:var(--ink)}
+
+#screen{position:absolute;inset:0;z-index:10;display:none;flex-direction:column;justify-content:center;padding:32px 28px;background:rgba(5,6,16,.82)}
+#screen.on{display:flex}
+#screen h1{font-size:40px;line-height:1.1;margin:0 0 10px;font-weight:normal;color:var(--paper)}
+#screen h2{font-size:32px;line-height:1.15;margin:0 0 12px;font-weight:normal;color:var(--amber)}
+#screen p{margin:0 0 22px;font-size:17px;line-height:1.5;color:#d8d0bd}
+#screen .small{font-size:14px;color:#a79f8c;margin:14px 0 0}
+#screen input{width:100%;padding:13px 14px;margin:0 0 16px;font:inherit;font-size:17px;background:rgba(255,255,255,.07);border:1px solid rgba(242,180,90,.5);border-radius:6px;color:var(--paper);-webkit-user-select:text;user-select:text}
+#screen input::placeholder{color:#8b8573}
+.btn{display:block;width:100%;padding:14px;margin-bottom:10px;font-size:17px;background:transparent;border:1px solid var(--amber);border-radius:6px}
+.btn.main{background:var(--amber);color:var(--ink);font-weight:bold}
+.btn:active{opacity:.7}
+
+.drift{animation:drift 7s linear infinite}
+.fog{animation:fog 14s ease-in-out infinite alternate}
+@keyframes drift{from{transform:translateX(0)}to{transform:translateX(-300px)}}
+@keyframes fog{from{transform:translateX(-18px)}to{transform:translateX(18px)}}
+@media (prefers-reduced-motion:reduce){.drift,.fog,#hint,#bg svg,#char svg{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bg"></div>
+  <div id="char"></div>
+  <button id="menuBtn">Меню</button>
+  <div id="choices"></div>
+  <div id="box">
+    <div id="who"></div>
+    <div id="text"></div>
+    <div id="hint">▾</div>
+  </div>
+  <div id="screen"></div>
+</div>
+
+<script>
+/* ---------- Концовки ---------- */
+const ENDINGS = {
+  dawn:     {t:'Рассвет',          d:'Мира отпустила прошлое, а ты помог ей это сделать.'},
+  together: {t:'Вместе',           d:'Мира не исчезла. Теперь вы едете одним поездом, но уже не по ночам.'},
+  take:     {t:'Чужая мелодия',    d:'Ты забрал то, что не принадлежало тебе. Теперь мелодия играет для тебя.'},
+  stay:     {t:'Пустое купе',      d:'Ты остался в вагоне. Иногда выбор «не выходить» тоже выбор.'},
+  closed:   {t:'Закрытая шкатулка',d:'Мира не поверила тебе. Возможно, нужно было быть к ней внимательнее.'}
+};
+const TOTAL = Object.keys(ENDINGS).length;
+
+/* ---------- Сценарий ---------- */
+/* c: 'персонаж:настроение' или null; bg: фон; ch: варианты выбора; go: переход; end: концовка */
+const SC = {
+start:[
+ {bg:'train',c:null,t:'Ночной поезд №7. Ты возвращаешься домой после долгого отсутствия.'},
+ {t:'Колёса отстукивают один и тот же ритм уже третий час. Уснуть не получается.'},
+ {t:'Вагон почти пуст. Только в дальнем конце сидит девушка и вертит в руках маленькую музыкальную шкатулку.'},
+ {ch:[
+   {t:'Подойти к ней',go:'meet',set:{trust:1}},
+   {t:'Остаться у окна',go:'window'}
+ ]}
+],
+window:[
+ {t:'Ты прижимаешься лбом к холодному стеклу. За ним мелькают редкие огни, потом снова темнота.'},
+ {t:'Рядом скрипит сиденье.'},
+ {c:'mira:normal',who:'Мира',t:'Тоже не спится? Можно присесть?'},
+ {go:'meet2'}
+],
+meet:[
+ {c:'mira:smile',who:'Мира',t:'О, живой человек! А я уже думала, что еду одна. Я Мира.'},
+ {go:'meet2'}
+],
+meet2:[
+ {who:'{name}',t:'Я {name}. Красивая шкатулка.'},
+ {c:'mira:smile',who:'Мира',t:'Она старая, и с причудой: играет только в одном месте. Ты слышишь?'},
+ {c:'mira:normal',who:'',t:'Ты замираешь. Сквозь стук колёс пробивается тонкая, дрожащая мелодия. Шкатулка закрыта.'},
+ {ch:[
+   {t:'«Что это за место?»',go:'place',set:{trust:1}},
+   {t:'«Наверное, чьё-то радио»',go:'radio'}
+ ]}
+],
+place:[
+ {who:'Мира',t:'Станция, которой нет ни на одной карте. Я проезжаю её каждую ночь.'},
+ {who:'{name}',t:'Каждую ночь?'},
+ {who:'Мира',t:'Подожди немного. Скоро сам увидишь.'},
+ {go:'stop'}
+],
+radio:[
+ {c:'mira:sad',who:'Мира',t:'Может быть. Хорошо бы, если так.'},
+ {who:'',t:'Она улыбается, но улыбка выходит грустной. Поезд начинает замедлять ход.'},
+ {go:'stop'}
+],
+stop:[
+ {bg:'stop',c:'mira:sad',who:'',t:'Мелодия становится громче. За окном проплывает туманный перрон.'},
+ {who:'Громкоговоритель',t:'Станция «Полночь». Стоянка пять минут. Просьба не забывать вещи.'},
+ {who:'Мира',t:'Её нет в расписании. Никогда не было.'},
+ {ch:[
+   {t:'Спросить проводника',go:'conductor'},
+   {t:'Выйти с Мирой на перрон',go:'out',set:{trust:1}},
+   {t:'Остаться в вагоне',go:'stay'}
+ ]}
+],
+conductor:[
+ {c:'ilich:normal',who:'Проводник Ильич',t:'Не ходи туда, парень. Кто выходит на «Полночи» один, тот назад не возвращается.'},
+ {who:'{name}',t:'А если не один?'},
+ {who:'Проводник Ильич',t:'Вдвоём другое дело. Но выходить надо, зная зачем.'},
+ {c:'mira:normal',who:'',t:'Мира молча смотрит на тебя. Она ничего не просит, но видно, что ей страшно.'},
+ {ch:[
+   {t:'Выйти с Мирой',go:'out',set:{trust:1}},
+   {t:'Остаться в вагоне',go:'stay'}
+ ]}
+],
+stay:[
+ {c:'mira:sad',who:'Мира',t:'Ничего. Я привыкла.'},
+ {c:null,who:'',t:'Она берёт шкатулку и выходит в туман. Двери закрываются.'},
+ {bg:'train',t:'Поезд трогается. Мелодия тает, и ты остаёшься наедине со стуком колёс.'},
+ {t:'Больше ты её не видел. Но иногда, засыпая, всё ещё слышишь эту мелодию.'},
+ {end:'stay'}
+],
+out:[
+ {bg:'platform',c:null,who:'',t:'Перрон тонет в тумане. Над головой горит один фонарь, часы на столбе застыли на двенадцати.'},
+ {c:'mira:sad',who:'Мира',t:'Я была здесь, когда мне было десять. Заснула в поезде, проснулась тут и не нашла маму.'},
+ {t:'С тех пор я езжу этим поездом. Каждую ночь доезжаю досюда и не могу выйти одна.'},
+ {who:'',t:'Шкатулка в её руках тихо играет. Теперь ты понимаешь: мелодия зовёт её.'},
+ {ch:[
+   {t:'«Тебе страшно?»',go:'comfort',set:{trust:1}},
+   {t:'«Давай найдём, зачем ты здесь»',go:'bench'}
+ ]}
+],
+comfort:[
+ {c:'mira:smile',who:'Мира',t:'Немного. Но с тобой меньше.'},
+ {go:'bench'}
+],
+bench:[
+ {c:'mira:normal',who:'',t:'На скамейке под фонарём стоит пыльная подставка, как раз по размеру шкатулки.'},
+ {who:'Мира',t:'Мама приносила меня сюда... Кажется, шкатулка должна остаться здесь. Но я боюсь, что без неё исчезну.'},
+ {ch:[
+   {t:'Взять Миру за руку и поставить шкатулку вместе',go:'hands',if:s=>s.trust>=4},
+   {t:'«Поставь шкатулку на подставку»',go:'placeBox'},
+   {t:'Забрать шкатулку себе, чтобы Мира не боялась',go:'take'}
+ ]}
+],
+placeBox:[
+ {if:s=>s.trust<2,go:'distrust'},
+ {c:'mira:smile',who:'Мира',t:'Хорошо. Я тебе верю.'},
+ {go:'dawn'}
+],
+dawn:[
+ {bg:'dawn',who:'',t:'Шкатулка встаёт на подставку точно в паз. Мелодия обрывается на последней ноте.'},
+ {t:'Туман поднимается. Стрелки часов вздрагивают и трогаются с места.'},
+ {who:'Мира',t:'Слышишь? Тишина. Настоящая.'},
+ {t:'Спасибо, что вышел со мной. Я так долго боялась остаться одна.'},
+ {c:null,who:'',t:'Её силуэт тает в рассветных лучах, а в ладони остаётся тепло, как от чужой руки.'},
+ {t:'Поезд ждёт тебя. Ты едешь домой и впервые за много лет слышишь, как за окном поют птицы.'},
+ {end:'dawn'}
+],
+hands:[
+ {c:'mira:smile',who:'Мира',t:'Давай вместе. На счёт три.'},
+ {who:'',t:'Вы вместе кладёте шкатулку на подставку. Твои пальцы касаются её пальцев.'},
+ {bg:'dawn',t:'Мелодия обрывается. Туман рассеивается, часы бьют двенадцать, и стрелки снова идут.'},
+ {who:'Мира',t:'Я думала, что исчезну. А я здесь. И ты тоже.'},
+ {who:'',t:'Она крепко сжимает твою руку и не исчезает.'},
+ {t:'Утром на вашей станции из поезда вышли двое.'},
+ {end:'together'}
+],
+take:[
+ {c:'mira:sad',who:'Мира',t:'Нет! Отдай!'},
+ {c:null,who:'',t:'Ты не понимаешь, что сделал. Мелодия обрывается на полуноте, и туман забирает Миру.'},
+ {bg:'loop',t:'Ты просыпаешься в вагоне. За окном ночь. В руках шкатулка, и она всё играет и играет.'},
+ {t:'Теперь ты слышишь её каждую ночь. И поезд снова подъезжает к «Полночи».'},
+ {end:'take'}
+],
+distrust:[
+ {c:'mira:sad',who:'Мира',t:'Прости. Я не знаю тебя. Не могу.'},
+ {c:null,who:'',t:'Она прижимает шкатулку к груди и отступает в туман.'},
+ {bg:'train',t:'Ты возвращаешься в вагон. Поезд трогается. Если бы ты был внимательнее к ней, она бы поверила.'},
+ {end:'closed'}
+]
+};
+
+/* ---------- Графика ---------- */
+function stars(n,seed){let o='',x=seed;for(let i=0;i<n;i++){x=(x*9301+49297)%233280;const a=x/233280;x=(x*9301+49297)%233280;const b=x/233280;o+=`<circle cx="${(a*400).toFixed(0)}" cy="${(b*380).toFixed(0)}" r="${i%4?1:1.6}" fill="#f3ecdc" opacity="${i%3?.5:.9}"/>`}return o}
+function lights(color){let o='';const pos=[[20,200],[70,260],[120,170],[175,290],[230,220],[280,180],[330,270]];[0,300].forEach(dx=>pos.forEach(([x,y],i)=>{o+=`<circle cx="${x+dx+60}" cy="${y}" r="${i%2?2.5:4}" fill="${color}" opacity=".85"/>`}));return o}
+function trainBg(o){
+  return `<svg viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+   <linearGradient id="gA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${o.top}"/><stop offset="1" stop-color="${o.bot}"/></linearGradient>
+   <radialGradient id="gL"><stop offset="0" stop-color="${o.glow}" stop-opacity=".5"/><stop offset="1" stop-color="${o.glow}" stop-opacity="0"/></radialGradient>
+   <clipPath id="cW"><rect x="54" y="124" width="292" height="242"/></clipPath>
+  </defs>
+  <rect width="400" height="800" fill="url(#gA)"/>
+  <circle cx="200" cy="140" r="300" fill="url(#gL)"/>
+  <rect x="50" y="120" width="300" height="250" rx="12" fill="#060818" stroke="#4a3d28" stroke-width="8"/>
+  <g clip-path="url(#cW)">
+    ${o.moving?`<g class="drift">${lights(o.light)}</g>`:`<g>${o.still}</g>`}
+    <path d="M54 336 L90 322 L120 338 L160 318 L200 336 L250 320 L290 338 L346 322 L346 366 L54 366Z" fill="#04050f"/>
+  </g>
+  <line x1="200" y1="124" x2="200" y2="366" stroke="#4a3d28" stroke-width="6"/>
+  <path d="M-10 640 Q30 560 90 570 L110 800 L-10 800Z" fill="#0f1330"/>
+  <path d="M410 640 Q370 560 310 570 L290 800 L410 800Z" fill="#0f1330"/>
+  <rect x="0" y="720" width="400" height="80" fill="#080a1e"/>
+  </svg>`;
+}
+const BG={
+  train:()=>trainBg({top:'#0a0e2a',bot:'#1c2150',glow:'#f2b45a',light:'#f2b45a',moving:true}),
+  loop:()=>trainBg({top:'#05060c',bot:'#141030',glow:'#b9a4f0',light:'#b9a4f0',moving:true}),
+  stop:()=>trainBg({top:'#0a0e2a',bot:'#1c2150',glow:'#f2b45a',moving:false,
+    still:`<rect x="54" y="124" width="292" height="242" fill="#1a1a3a"/>
+      <ellipse class="fog" cx="200" cy="330" rx="200" ry="40" fill="#cfc8e8" opacity=".25"/>
+      <rect x="258" y="190" width="5" height="150" fill="#2a2440"/>
+      <circle cx="260" cy="190" r="40" fill="#f2b45a" opacity=".25"/><circle cx="260" cy="190" r="7" fill="#ffe3a8"/>`}),
+  platform:()=>`<svg viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+   <defs><linearGradient id="gP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#120a2e"/><stop offset="1" stop-color="#3b2a5c"/></linearGradient>
+   <radialGradient id="gQ"><stop offset="0" stop-color="#f2b45a" stop-opacity=".55"/><stop offset="1" stop-color="#f2b45a" stop-opacity="0"/></radialGradient></defs>
+   <rect width="400" height="800" fill="url(#gP)"/>${stars(60,7)}
+   <circle cx="300" cy="250" r="46" fill="#0d0a22" stroke="#f2b45a" stroke-width="4"/>
+   <line x1="300" y1="250" x2="300" y2="217" stroke="#f2b45a" stroke-width="4" stroke-linecap="round"/>
+   <line x1="300" y1="250" x2="300" y2="225" stroke="#f2b45a" stroke-width="2.5" stroke-linecap="round"/>
+   <rect x="296" y="296" width="8" height="350" fill="#1a1230"/>
+   <rect x="96" y="250" width="8" height="400" fill="#150f2a"/>
+   <circle cx="100" cy="250" r="150" fill="url(#gQ)"/><circle cx="100" cy="250" r="9" fill="#ffe3a8"/>
+   <rect x="0" y="640" width="400" height="160" fill="#120e26"/>
+   <path d="M140 640 h120 v-24 h-120z M150 616 v-34 h100 v34" fill="none" stroke="#2a2148" stroke-width="6"/>
+   <ellipse class="fog" cx="200" cy="640" rx="260" ry="38" fill="#cfc8e8" opacity=".22"/>
+   <ellipse class="fog" cx="120" cy="700" rx="240" ry="46" fill="#cfc8e8" opacity=".18"/>
+  </svg>`,
+  dawn:()=>`<svg viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+   <defs><linearGradient id="gD" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2358"/><stop offset=".45" stop-color="#c4627a"/><stop offset=".8" stop-color="#ffb877"/><stop offset="1" stop-color="#ffe3b0"/></linearGradient></defs>
+   <rect width="400" height="800" fill="url(#gD)"/>${stars(20,3)}
+   <circle cx="200" cy="640" r="110" fill="#ffe9b8" opacity=".92"/>
+   <circle cx="300" cy="250" r="46" fill="#3a2650" stroke="#ffe3b0" stroke-width="4"/>
+   <line x1="300" y1="250" x2="300" y2="217" stroke="#ffe3b0" stroke-width="4" stroke-linecap="round"/>
+   <line x1="300" y1="250" x2="318" y2="244" stroke="#ffe3b0" stroke-width="2.5" stroke-linecap="round"/>
+   <rect x="296" y="296" width="8" height="360" fill="#2a1d44"/>
+   <rect x="0" y="650" width="400" height="150" fill="#2a1f3d"/>
+   <path d="M140 650 h120 v-24 h-120z M150 626 v-34 h100 v34" fill="none" stroke="#4a3560" stroke-width="6"/>
+  </svg>`
+};
+
+function eyes(m){return m==='smile'
+  ?`<path d="M83 135 q5 -7 10 0 M107 135 q5 -7 10 0" stroke="#2a1d3a" stroke-width="2.5" fill="none" stroke-linecap="round"/>`
+  :`<circle cx="88" cy="135" r="3.2" fill="#2a1d3a"/><circle cx="112" cy="135" r="3.2" fill="#2a1d3a"/>`+(m==='sad'?`<path d="M81 125 l14 -3 M119 125 l-14 -3" stroke="#2a1d3a" stroke-width="2" stroke-linecap="round"/>`:'')}
+function mouth(m){return m==='smile'?`<path d="M89 152 q11 10 22 0" stroke="#a24a4a" stroke-width="2.5" fill="none" stroke-linecap="round"/>`
+  :m==='sad'?`<path d="M90 157 q10 -8 20 0" stroke="#a24a4a" stroke-width="2.5" fill="none" stroke-linecap="round"/>`
+  :`<path d="M91 153 h18" stroke="#a24a4a" stroke-width="2.5" stroke-linecap="round"/>`}
+const CH={
+  mira:m=>`<svg viewBox="0 0 200 380" xmlns="http://www.w3.org/2000/svg">
+   <path d="M52 140 Q50 40 100 38 Q150 40 148 140 L152 252 Q100 272 48 252Z" fill="#b9a4f0"/>
+   <path d="M58 380 L64 222 Q100 200 136 222 L142 380Z" fill="#2f2a55"/>
+   <path d="M78 212 Q100 238 122 212 L126 234 Q100 256 74 234Z" fill="#e8a24a"/>
+   <ellipse cx="100" cy="132" rx="34" ry="40" fill="#f3d9c8"/>
+   <path d="M64 132 Q64 82 100 80 Q136 82 136 132 Q120 104 100 104 Q80 104 64 132Z" fill="#b9a4f0"/>
+   ${eyes(m)}${mouth(m)}
+   <ellipse cx="78" cy="146" rx="6" ry="3.5" fill="#e9a5a5" opacity=".5"/><ellipse cx="122" cy="146" rx="6" ry="3.5" fill="#e9a5a5" opacity=".5"/>
+   <rect x="82" y="300" width="36" height="24" rx="3" fill="#e8a24a" stroke="#7a5420" stroke-width="2"/>
+  </svg>`,
+  ilich:m=>`<svg viewBox="0 0 200 380" xmlns="http://www.w3.org/2000/svg">
+   <path d="M50 380 L58 222 Q100 200 142 222 L150 380Z" fill="#1d2b4a"/>
+   <rect x="96" y="216" width="8" height="164" fill="#f2b45a" opacity=".7"/>
+   <ellipse cx="100" cy="132" rx="35" ry="40" fill="#e3bfa5"/>
+   <path d="M62 112 Q100 70 138 112 L142 100 Q100 52 58 100Z" fill="#1d2b4a"/>
+   <rect x="56" y="104" width="88" height="14" rx="4" fill="#15203a"/>
+   <circle cx="100" cy="94" r="6" fill="#f2b45a"/>
+   <circle cx="88" cy="134" r="3.2" fill="#2a1d3a"/><circle cx="112" cy="134" r="3.2" fill="#2a1d3a"/>
+   <path d="M82 124 l14 -2 M118 124 l-14 -2" stroke="#6b6b6b" stroke-width="3" stroke-linecap="round"/>
+   <path d="M80 152 Q100 144 120 152 Q112 162 100 158 Q88 162 80 152Z" fill="#9b9b9b"/>
+  </svg>`
+};
+
+/* ---------- Движок ---------- */
+const $ = s => document.querySelector(s);
+const SAVE='nv_midnight_save', ENDK='nv_midnight_endings';
+const store={
+  get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},
+  del(k){try{localStorage.removeItem(k)}catch(e){}}
+};
+let S=null, typing=null, full='';
+const sub = t => (t||'').replace(/\{name\}/g,S.name);
+
+function drawBg(){ $('#bg').innerHTML = BG[S.bg] ? BG[S.bg]() : ''; }
+function drawChar(){
+  if(!S.c){ $('#char').innerHTML=''; return; }
+  const [k,m]=S.c.split(':'); $('#char').innerHTML = CH[k](m);
+}
+function save(){ store.set(SAVE,S); }
+
+function render(){
+  const step = SC[S.scene][S.i];
+  if(step.if && !step.if(S)){ S.i++; return render(); }
+  if(step.go){ S.scene=step.go; S.i=0; return render(); }
+  if(step.end){ return finish(step.end); }
+  if(step.bg && step.bg!==S.bg){ S.bg=step.bg; drawBg(); }
+  if('c' in step && step.c!==S.c){ S.c=step.c; drawChar(); }
+  if(!step.ch){ if('who' in step) S.who=step.who; S.last=sub(step.t); }
+  save();
+  $('#who').textContent = sub(S.who||'');
+  if(step.ch){
+    if(!$('#text').textContent) $('#text').textContent=S.last||'';
+    showChoices(step.ch); return;
+  }
+  $('#choices').innerHTML='';
+  typeText(sub(step.t));
+}
+
+function typeText(t){
+  clearInterval(typing); full=t; let n=0;
+  $('#text').textContent=''; $('#hint').style.visibility='hidden';
+  typing=setInterval(()=>{
+    n++; $('#text').textContent=full.slice(0,n);
+    if(n>=full.length){ clearInterval(typing); typing=null; $('#hint').style.visibility='visible'; }
+  },22);
+}
+
+function showChoices(list){
+  $('#hint').style.visibility='hidden';
+  const box=$('#choices'); box.innerHTML='';
+  list.filter(o=>!o.if||o.if(S)).forEach(o=>{
+    const b=document.createElement('button'); b.textContent=o.t;
+    b.onclick=()=>{
+      if(o.set){ for(const k in o.set) S[k]=(S[k]||0)+o.set[k]; }
+      S.scene=o.go; S.i=0; render();
+    };
+    box.appendChild(b);
+  });
+}
+
+function next(){
+  if(typing){ clearInterval(typing); typing=null; $('#text').textContent=full; $('#hint').style.visibility='visible'; return; }
+  if($('#choices').children.length) return;
+  S.i++; render();
+}
+
+function finish(id){
+  const got=store.get(ENDK)||[]; if(!got.includes(id)){ got.push(id); store.set(ENDK,got); }
+  store.del(SAVE);
+  const e=ENDINGS[id];
+  $('#choices').innerHTML='';
+  $('#screen').innerHTML=`<h2>${e.t}</h2><p>${e.d}</p><p class="small" style="margin:0 0 22px">Открыто концовок: ${got.length} из ${TOTAL}</p>
+    <button class="btn main" id="again">Сыграть заново</button><button class="btn" id="toMenu">В меню</button>`;
+  $('#screen').classList.add('on');
+  $('#again').onclick=()=>startGame(S.name);
+  $('#toMenu').onclick=showTitle;
+}
+
+function startGame(name){
+  S={scene:'start',i:0,trust:0,name:name||'Путник',bg:'',c:null,who:''};
+  $('#screen').classList.remove('on'); $('#char').innerHTML=''; render();
+}
+function continueGame(){
+  S=store.get(SAVE); if(!S) return;
+  $('#screen').classList.remove('on'); drawBg(); drawChar(); render();
+}
+
+function showTitle(){
+  const hasSave=!!store.get(SAVE), got=(store.get(ENDK)||[]).length;
+  if(!S){ S={bg:'train',c:null,name:'Путник'}; }
+  if(!S.bg){ S.bg='train'; }
+  drawBg(); $('#char').innerHTML=''; $('#choices').innerHTML='';
+  clearInterval(typing); typing=null;
+  const saved=(store.get('nv_name')||'');
+  $('#screen').innerHTML=`<h1>Станция «Полночь»</h1>
+    <p>Короткая новелла на пять минут. Ночной поезд, музыкальная шкатулка и станция, которой нет на карте.</p>
+    <input id="nm" maxlength="14" placeholder="Как тебя зовут?" value="${saved.replace(/"/g,'')}">
+    <button class="btn main" id="go">Начать</button>
+    ${hasSave?'<button class="btn" id="cont">Продолжить</button>':''}
+    <p class="small">Открыто концовок: ${got} из ${TOTAL}</p>`;
+  $('#screen').classList.add('on');
+  $('#go').onclick=()=>{ const n=$('#nm').value.trim(); store.set('nv_name',n); startGame(n); };
+  if(hasSave) $('#cont').onclick=continueGame;
+}
+
+$('#app').addEventListener('click',e=>{
+  if(e.target.closest('button,#screen,input')) return;
+  next();
+});
+$('#menuBtn').onclick=showTitle;
+showTitle();
+</script>
+</body>
+</html>
